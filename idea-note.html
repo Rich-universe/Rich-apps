@@ -45,7 +45,7 @@ header .stat{font-size:13px;opacity:.8;margin-top:4px}
 
 /* tabs */
 .tabs{display:flex;gap:6px;margin:20px 0 12px;background:#ece5d8;padding:4px;border-radius:14px}
-.tabs button{flex:1;padding:9px;border-radius:11px;font-weight:600;font-size:14px;color:var(--sub)}
+.tabs button{flex:1;padding:9px 4px;border-radius:11px;font-weight:600;font-size:13.5px;color:var(--sub);white-space:nowrap}
 .tabs button.on{background:#fff;color:var(--ink);box-shadow:0 1px 4px rgba(0,0,0,.06)}
 .tabs .n{font-weight:500;opacity:.7;margin-left:3px}
 
@@ -108,6 +108,19 @@ header .stat{font-size:13px;opacity:.8;margin-top:4px}
 .x{flex:none;width:34px;height:38px;border-radius:10px;background:#f5f0e8;color:var(--sub)}
 .plus{flex:none;padding:0 14px;height:40px;border-radius:10px;background:var(--gold-soft);color:#7a5414;font-weight:600}
 
+.rtitle{font-weight:600;font-size:15px;word-break:break-word}
+.rbody{white-space:pre-wrap;word-break:break-word;font-size:14px;color:var(--sub);margin-top:4px;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.rtitle+.rbody{margin-top:3px}
+.card.ref .body{cursor:pointer}
+.card.ref .rbody:first-child{margin-top:0;color:var(--ink);font-size:14.5px}
+.sheet textarea.big{min-height:32vh;line-height:1.6}
+.refextra{display:flex;gap:6px;margin-top:8px;align-items:center}
+.refextra input{flex:1;min-width:0;border:1px solid var(--line);border-radius:10px;padding:7px 10px;font-size:14px;background:#fdfbf7;outline:none}
+.refextra .chip{flex:none}
+.prev{position:relative;display:inline-block;margin-top:8px}
+.prev img{display:block;max-height:120px;max-width:100%;border-radius:10px;border:1px solid var(--line)}
+.prev button{position:absolute;top:5px;right:5px;width:24px;height:24px;border-radius:50%;background:rgba(0,0,0,.6);color:#fff;font-size:12px}
+.rthumb{flex:none;width:104px;aspect-ratio:16/9;object-fit:cover;border-radius:10px;background:#ece5d8;cursor:pointer;align-self:flex-start}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(120px);background:var(--ink);color:#fff;padding:11px 14px 11px 18px;border-radius:14px;display:flex;gap:14px;align-items:center;font-size:14px;transition:.25s;z-index:60;box-shadow:0 6px 20px rgba(0,0,0,.2)}
 .toast.show{transform:translateX(-50%) translateY(0)}
 .toast button{color:var(--gold);font-weight:700}
@@ -132,7 +145,7 @@ header .stat{font-size:13px;opacity:.8;margin-top:4px}
 </header>
 
 <div class="wrap">
-  <div class="capture">
+  <div class="capture" id="ideaCapture">
     <textarea id="newText" rows="2" placeholder="떠오른 아이디어를 그냥 적어요 ✍️"></textarea>
     <div class="opts" id="newPillars"></div>
     <div class="opts" id="newChannels" style="margin-top:6px"></div>
@@ -142,9 +155,24 @@ header .stat{font-size:13px;opacity:.8;margin-top:4px}
     </div>
   </div>
 
+  <div class="capture" id="refCapture" style="display:none">
+    <textarea id="refText" rows="3" placeholder="본 영상에 대한 생각을 자유롭게 적어요 🎬&#10;왜 눌렀는지 · 왜 나왔는지 · 느낀 점 · 따라 할 점 · 링크…&#10;(형식 없이, 첫 줄을 짧게 쓰면 제목처럼 보여요)"></textarea>
+    <div class="refextra">
+      <input type="url" id="refLink" placeholder="🔗 영상 링크 (선택)">
+      <button class="chip" id="refImgBtn" type="button">📷 캡쳐</button>
+      <input type="file" id="refFile" accept="image/*" hidden>
+    </div>
+    <div id="refPrev"></div>
+    <div class="bottom">
+      <span class="hint">Ctrl+Enter 저장 · 캡쳐는 Ctrl+V 붙여넣기도 돼요</span>
+      <button class="add-btn" id="refAddBtn" disabled>저장</button>
+    </div>
+  </div>
+
   <div class="tabs">
     <button id="tabTodo" class="on">아이디어<span class="n" id="nTodo"></span></button>
     <button id="tabDone">완료 보관함<span class="n" id="nDone"></span></button>
+    <button id="tabRef">🎬 레퍼런스<span class="n" id="nRef"></span></button>
   </div>
 
   <div class="toolbar">
@@ -199,6 +227,25 @@ let ideas = load();
 ideas.forEach(i=>{ if(!i.updatedAt) i.updatedAt=i.createdAt||Date.now() });
 snapshotSigs();
 
+/* 🎬 레퍼런스 메모 데이터 (아이디어와 같은 방식으로 저장·동기화) */
+const RKEY='rich-idea-note-refs-v1', RDKEY='rich-idea-note-refs-deleted-v1';
+let refMem=null;
+function loadRefs(){ try{ const s=localStorage.getItem(RKEY); return s?JSON.parse(s):[] }catch(e){ return refMem||[] } }
+function loadRefDeleted(){ try{ return JSON.parse(localStorage.getItem(RDKEY)||'{}') }catch(e){ return {} } }
+let refs = loadRefs();
+let refDeleted = loadRefDeleted();
+let refSig = {};
+function snapRefSigs(){ refSig={}; refs.forEach(r=>refSig[r.id]=sig(r)) }
+function persistRefs(){ try{ localStorage.setItem(RKEY, JSON.stringify(refs)); localStorage.setItem(RDKEY, JSON.stringify(refDeleted)) }catch(e){ refMem=refs } }
+function saveRefs(){
+  const now=Date.now(), ids=new Set();
+  refs.forEach(r=>{ ids.add(r.id); if(refSig[r.id]!==sig(r)){ r.updatedAt=now; delete refDeleted[r.id] } });
+  Object.keys(refSig).forEach(id=>{ if(!ids.has(id)) refDeleted[id]=now });
+  snapRefSigs(); persistRefs(); queueCloud();
+}
+refs.forEach(r=>{ if(!r.updatedAt) r.updatedAt=r.createdAt||Date.now() });
+snapRefSigs();
+
 const state = { tab:'todo', filter:'all', q:'', newPillar:null, newChannels:[] };
 const $ = id => document.getElementById(id);
 const esc = s => (s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -234,9 +281,10 @@ function addIdea(){
 }
 
 /* ---------- list ---------- */
-function switchTab(t){ state.tab=t; $('tabTodo').classList.toggle('on',t==='todo'); $('tabDone').classList.toggle('on',t==='done'); render() }
+function switchTab(t){ state.tab=t; $('tabTodo').classList.toggle('on',t==='todo'); $('tabDone').classList.toggle('on',t==='done'); $('tabRef').classList.toggle('on',t==='ref'); render() }
 $('tabTodo').onclick=()=>switchTab('todo');
 $('tabDone').onclick=()=>switchTab('done');
+$('tabRef').onclick=()=>switchTab('ref');
 $('q').oninput=e=>{ state.q=e.target.value.trim().toLowerCase(); render() };
 $('filters').onclick=e=>{ const b=e.target.closest('[data-f]'); if(!b)return; state.filter=b.dataset.f; render() };
 
@@ -283,9 +331,15 @@ function cardHTML(i){
 function render(){
   const todo=ideas.filter(i=>!i.doneAt), done=ideas.filter(i=>i.doneAt);
   const now=new Date(); const thisMonth=done.filter(i=>{const d=new Date(i.doneAt);return d.getFullYear()===now.getFullYear()&&d.getMonth()===now.getMonth()}).length;
-  $('stat').textContent = `대기 ${todo.length}개 · 이번 달 콘텐츠화 ${thisMonth}개`;
+  $('stat').textContent = `대기 ${todo.length}개 · 이번 달 콘텐츠화 ${thisMonth}개` + (refs.length?` · 레퍼런스 ${refs.length}개`:'');
   $('nTodo').textContent = todo.length; $('nDone').textContent = done.length;
+  $('nRef').textContent = refs.length;
+  const isRef = state.tab==='ref';
+  $('ideaCapture').style.display = isRef?'none':'';
+  $('refCapture').style.display = isRef?'':'none';
+  $('filters').style.display = isRef?'none':'';
   $('diceBtn').style.display = state.tab==='todo'?'':'none';
+  if(isRef){ renderRefs(); return }
   if(state.filter==='old' && state.tab==='done') state.filter='all';
   renderFilters();
   const arr=visible();
@@ -305,6 +359,7 @@ function render(){
 $('list').onclick = e=>{
   if(e.target.closest('a')) return;
   const el=e.target.closest('[data-act]'); if(!el) return;
+  if(el.dataset.act==='redit'||el.dataset.act==='rmenu'){ const r=refs.find(x=>x.id===el.dataset.id); if(r){ el.dataset.act==='redit'?openRefEdit(r):openRefMenu(r) } return }
   const i=ideas.find(x=>x.id===el.dataset.id); if(!i) return;
   const act=el.dataset.act;
   if(act==='star'){ i.star=!i.star; save(); render() }
@@ -443,6 +498,176 @@ $('diceBtn').onclick=()=>{
   $('go').onclick=()=>openEdit(pick);
 };
 
+/* 🎬 레퍼런스 메모 — 정해진 양식 없이 자유롭게 (영상 링크 · 캡쳐 이미지는 선택) */
+/* 링크·글은 계정으로 동기화돼요. 캡쳐 이미지는 용량 때문에 이 기기(브라우저)에만 저장돼요. */
+const imgDBp = new Promise(res=>{ try{ const q=indexedDB.open('rich-idea-note-imgs',1); q.onupgradeneeded=()=>q.result.createObjectStore('imgs'); q.onsuccess=()=>res(q.result); q.onerror=()=>res(null) }catch(e){ res(null) } });
+const imgCache={}, imgChecked=new Set();
+async function imgPut(id,data){ const db=await imgDBp; if(!db) return false; return new Promise(r=>{ try{ const tx=db.transaction('imgs','readwrite'); tx.objectStore('imgs').put(data,id); tx.oncomplete=()=>r(true); tx.onerror=()=>r(false) }catch(e){ r(false) } }) }
+async function imgGet(id){ const db=await imgDBp; if(!db) return null; return new Promise(r=>{ try{ const q=db.transaction('imgs').objectStore('imgs').get(id); q.onsuccess=()=>r(q.result||null); q.onerror=()=>r(null) }catch(e){ r(null) } }) }
+async function imgDel(id){ const db=await imgDBp; if(!db) return; return new Promise(r=>{ try{ const tx=db.transaction('imgs','readwrite'); tx.objectStore('imgs').delete(id); tx.oncomplete=()=>r(); tx.onerror=()=>r() }catch(e){ r() } }) }
+function thumbFromFile(file){
+  return new Promise((res,rej)=>{
+    const url=URL.createObjectURL(file), im=new Image();
+    im.onload=()=>{
+      const k=Math.min(1, 720/Math.max(im.width,im.height)), c=document.createElement('canvas');
+      c.width=Math.max(1,Math.round(im.width*k)); c.height=Math.max(1,Math.round(im.height*k));
+      const g=c.getContext('2d'); g.fillStyle='#fff'; g.fillRect(0,0,c.width,c.height); g.drawImage(im,0,0,c.width,c.height);
+      URL.revokeObjectURL(url); res(c.toDataURL('image/jpeg',.75));
+    };
+    im.onerror=()=>{ URL.revokeObjectURL(url); rej() };
+    im.src=url;
+  });
+}
+const pastedImage = e => [...(e.clipboardData&&e.clipboardData.files||[])].find(f=>f.type.startsWith('image/'));
+function ytId(u){ const m=(u||'').match(/(?:youtu\.be\/|youtube\.com\/(?:shorts\/|embed\/|live\/|watch\?(?:[^#\s]*&)?v=))([\w-]{11})/); return m?m[1]:'' }
+function ytThumb(u){ const id=ytId(u); return id?`https://img.youtube.com/vi/${id}/mqdefault.jpg`:'' }
+function refLink(r){ return (r.link||'').trim() || ((r.text||'').match(/https?:\/\/\S+/)||[''])[0] }
+function thumbSrc(r){ return imgCache[r.id] || ytThumb(refLink(r)) }
+
+function splitRef(t){
+  const s=(t||'').replace(/^\s+/,''); const k=s.indexOf('\n');
+  if(k<0) return ['', s.trim()];
+  const first=s.slice(0,k).trim();
+  return first.length<=60 ? [first, s.slice(k+1).trim()] : ['', s.trim()];   // 첫 줄이 짧으면 제목처럼 보여줌
+}
+function linkText(s){
+  return esc(s).replace(/https?:\/\/(?:(?!&quot;|&#39;|&lt;|&gt;)[^\s<])+/g, m=>{
+    const t=m.match(/[.,;:!?)\]]+$/); const trail=t?t[0]:''; const u=trail?m.slice(0,-trail.length):m;
+    return `<a class="link" href="${u}" target="_blank" rel="noopener">${u}</a>${trail}`;
+  });
+}
+function refCardHTML(r){
+  const [title,body0]=splitRef(r.text);
+  const body = body0 || (!title && r.link ? r.link : '');
+  const src=thumbSrc(r);
+  return `<div class="card ref" id="c-${r.id}" data-rid="${r.id}">
+    ${src?`<img class="rthumb" src="${esc(src)}" alt="" loading="lazy" data-act="redit" data-id="${r.id}">`:''}
+    <div class="body" data-act="redit" data-id="${r.id}">
+      ${title?`<div class="rtitle">${linkText(title)}</div>`:''}
+      ${body?`<div class="rbody">${linkText(body)}</div>`:''}
+      <div class="meta"><span>🎬 ${fmtDate(r.createdAt)} · ${ago(r.createdAt)}</span>${r.link?` · <a class="link" href="${esc(linkify(r.link))}" target="_blank" rel="noopener">영상 보기 ↗</a>`:''}</div>
+    </div>
+    <div class="side"><button class="more" data-act="rmenu" data-id="${r.id}" aria-label="더보기">⋯</button></div>
+  </div>`;
+}
+async function hydrateRefImgs(){
+  for(const el of [...$('list').querySelectorAll('.card.ref[data-rid]')]){
+    const id=el.dataset.rid; if(imgChecked.has(id)) continue; imgChecked.add(id);
+    const d=await imgGet(id); if(!d) continue;
+    imgCache[id]=d;
+    const cur=document.getElementById('c-'+id); if(!cur) continue;
+    let im=cur.querySelector('.rthumb');
+    if(!im){ im=document.createElement('img'); im.className='rthumb'; im.alt=''; im.dataset.act='redit'; im.dataset.id=id; cur.insertBefore(im,cur.firstChild) }
+    im.src=d;
+  }
+}
+function renderRefs(){
+  let arr=[...refs];
+  if(state.q) arr=arr.filter(r=>((r.text||'')+' '+(r.link||'')).toLowerCase().includes(state.q));
+  arr.sort((a,b)=>b.createdAt-a.createdAt);
+  if(!arr.length){
+    $('list').innerHTML = refs.length
+      ? `<div class="empty"><b>🔎</b>조건에 맞는 메모가 없어요</div>`
+      : `<div class="empty"><b>🎬</b>아직 레퍼런스 메모가 없어요.<br>영상을 보고 든 생각을 편하게 적어보세요.<br>링크나 섬네일 캡쳐도 함께 남길 수 있어요.</div>`;
+    return;
+  }
+  $('list').innerHTML=arr.map(refCardHTML).join('');
+  hydrateRefImgs();
+}
+
+/* 새 메모 입력 */
+const newRef={img:null};
+function updateRefBtn(){ $('refAddBtn').disabled = !($('refText').value.trim() || $('refLink').value.trim() || newRef.img) }
+function renderNewPrev(){
+  $('refPrev').innerHTML = newRef.img ? `<div class="prev"><img src="${newRef.img}" alt=""><button type="button" id="refImgX" aria-label="이미지 삭제">✕</button></div>` : '';
+  const x=$('refImgX'); if(x) x.onclick=()=>{ newRef.img=null; renderNewPrev(); updateRefBtn() };
+}
+async function attachNew(f){ try{ newRef.img=await thumbFromFile(f); renderNewPrev(); updateRefBtn() }catch(_){ toast('이미지를 불러오지 못했어요') } }
+$('refText').oninput=()=>{ updateRefBtn(); autoGrow($('refText')) };
+$('refLink').oninput=updateRefBtn;
+$('refText').onkeydown=e=>{ if((e.ctrlKey||e.metaKey) && e.key==='Enter' && !e.isComposing){ e.preventDefault(); addRef() } };
+$('refText').onpaste=e=>{ const f=pastedImage(e); if(f){ e.preventDefault(); attachNew(f) } };
+$('refImgBtn').onclick=()=>$('refFile').click();
+$('refFile').onchange=e=>{ const f=e.target.files[0]; e.target.value=''; if(f) attachNew(f) };
+$('refAddBtn').onclick=addRef;
+async function addRef(){
+  if($('refAddBtn').disabled) return;
+  const text=$('refText').value.trim(), link=$('refLink').value.trim(), img=newRef.img;
+  if(!text && !link && !img) return;
+  $('refAddBtn').disabled=true;
+  const it={id:uid(), text, link, createdAt:Date.now()};
+  if(img){ imgCache[it.id]=img; imgChecked.add(it.id); if(!(await imgPut(it.id,img))) toast('이 브라우저에서는 캡쳐가 이번 접속에만 보여요') }
+  refs.unshift(it); saveRefs();
+  $('refText').value=''; $('refLink').value=''; newRef.img=null; renderNewPrev(); autoGrow($('refText'));
+  render(); flash(it.id);
+}
+
+/* 수정 · 메뉴 */
+async function openRefEdit(r){
+  const cur = imgCache[r.id] || await imgGet(r.id);
+  let ed;   // undefined: 이미지 변경 없음 / null: 삭제 / 문자열: 새 이미지
+  openSheet(`<h3>🎬 레퍼런스 메모</h3>
+    <textarea id="rText" class="big">${esc(r.text)}</textarea>
+    <label>영상 링크 <span style="font-weight:400">(선택)</span></label>
+    <input type="url" id="rLink" value="${esc(r.link||'')}" placeholder="https://">
+    <label>섬네일 · 캡쳐 <span style="font-weight:400">(선택 · 이 기기에만 저장)</span></label>
+    <div id="rImgArea"></div>
+    <button class="chip" id="rImgBtn" type="button" style="margin-top:6px">📷 이미지 첨부 · 변경</button><input type="file" id="rFile" accept="image/*" hidden>
+    <div class="small">${fmtDate(r.createdAt)} 작성 · 형식 없이 자유롭게 고쳐 쓰세요</div>
+    <div class="btns"><button class="b-sub" id="xC">취소</button><button class="b-main" id="xS">저장</button></div>`);
+  const show=()=>{
+    const v = ed===undefined ? cur : ed;
+    $('rImgArea').innerHTML = v ? `<div class="prev"><img src="${v}" alt=""><button type="button" id="rImgX" aria-label="이미지 삭제">✕</button></div>` : '';
+    const x=$('rImgX'); if(x) x.onclick=()=>{ ed=null; show() };
+  };
+  show();
+  const attach=async f=>{ try{ ed=await thumbFromFile(f); show() }catch(_){ toast('이미지를 불러오지 못했어요') } };
+  $('rImgBtn').onclick=()=>$('rFile').click();
+  $('rFile').onchange=e=>{ const f=e.target.files[0]; e.target.value=''; if(f) attach(f) };
+  $('rText').onpaste=e=>{ const f=pastedImage(e); if(f){ e.preventDefault(); attach(f) } };
+  $('xC').onclick=closeSheet;
+  $('xS').onclick=async()=>{
+    const t=$('rText').value.trim(), l=$('rLink').value.trim();
+    const hasImg = ed===undefined ? !!cur : !!ed;
+    if(!t && !l && !hasImg){ $('rText').focus(); return }
+    r.text=t; r.link=l; saveRefs();
+    if(ed!==undefined){
+      imgChecked.add(r.id);
+      if(ed){ imgCache[r.id]=ed; await imgPut(r.id,ed) } else { delete imgCache[r.id]; await imgDel(r.id) }
+    }
+    closeSheet(); render();
+  };
+}
+function openRefMenu(r){
+  const first=(r.text||'').trim().split('\n')[0] || r.link || '이미지 메모';
+  openSheet(`<h3 style="margin-bottom:4px">${esc(first.slice(0,40))}</h3>
+    <div class="menu-list">
+      <button data-m="edit">✏️ 수정</button>
+      <button data-m="idea">💡 아이디어로 보내기</button>
+      <button data-m="copy">📋 텍스트 복사</button>
+      <button data-m="del" style="color:var(--red)">🗑 삭제</button>
+    </div>`);
+  $('sheet').querySelector('.menu-list').onclick=async e=>{
+    const m=e.target.closest('[data-m]')?.dataset.m; if(!m) return;
+    if(m==='edit') openRefEdit(r);
+    else if(m==='idea'){
+      const lines=(r.text||'').trim().split('\n');
+      const text=(lines[0]||'').trim() || r.link || '(영상 메모)';
+      let memo=lines.slice(1).join('\n').trim();
+      if(r.link && text!==r.link) memo=(memo?memo+'\n':'')+r.link;
+      const n={id:uid(), text, memo, pillar:null, channels:[], star:false, createdAt:Date.now(), doneAt:null, link:''};
+      ideas.unshift(n); save(); closeSheet(); render();
+      toast('아이디어 목록에 추가했어요',()=>{ const k=ideas.indexOf(n); if(k>=0){ ideas.splice(k,1); save(); render() } });
+    }
+    else if(m==='copy'){ try{ await navigator.clipboard.writeText((r.text||'')+(r.link?'\n'+r.link:'')); closeSheet(); toast('복사했어요') }catch(_){ closeSheet(); toast('복사가 막혀 있어요') } }
+    else if(m==='del'){
+      const idx=refs.indexOf(r), keep=imgCache[r.id]||await imgGet(r.id);
+      refs.splice(idx,1); saveRefs(); imgDel(r.id); closeSheet(); render();
+      toast('삭제했어요',()=>{ refs.splice(idx,0,r); saveRefs(); if(keep){ imgCache[r.id]=keep; imgPut(r.id,keep) } render() });
+    }
+  };
+}
+
 /* ⚙️ backup */
 $('settingsBtn').onclick=()=>{
   openSheet(`<div class="menu-list" style="margin-bottom:14px"><button id="goTags">🏷 태그 편집</button></div>
@@ -454,8 +679,8 @@ $('settingsBtn').onclick=()=>{
     <div class="btns"><button class="b-sub" id="xC">닫기</button><button class="b-del" id="rsBtn">덮어써서 복원</button></div>`);
   $('xC').onclick=closeSheet;
   $('goTags').onclick=openTagEditor;
-  $('bk').onclick=async()=>{ const s=JSON.stringify({ideas,tags}); try{ await navigator.clipboard.writeText(s); toast(`${ideas.length}개 아이디어를 복사했어요`) }catch(_){ $('rs').value=s; $('rs').select(); toast('아래 칸의 코드를 직접 복사해주세요') } };
-  $('rsBtn').onclick=()=>{ try{ const raw=JSON.parse($('rs').value); const d=Array.isArray(raw)?raw:raw.ideas; if(!Array.isArray(d)) throw 0; const prev=ideas, prevT=tags; ideas=d; if(raw.tags){ tags=raw.tags; saveTags(); syncTags(); renderNewOpts() } save(); closeSheet(); render(); toast(`${d.length}개를 복원했어요`,()=>{ ideas=prev; tags=prevT; saveTags(); syncTags(); renderNewOpts(); save(); render() }) }catch(_){ toast('코드 형식이 올바르지 않아요') } };
+  $('bk').onclick=async()=>{ const s=JSON.stringify({ideas,tags,refs}); try{ await navigator.clipboard.writeText(s); toast(`아이디어 ${ideas.length}개 · 레퍼런스 ${refs.length}개를 복사했어요`) }catch(_){ $('rs').value=s; $('rs').select(); toast('아래 칸의 코드를 직접 복사해주세요') } };
+  $('rsBtn').onclick=()=>{ try{ const raw=JSON.parse($('rs').value); const d=Array.isArray(raw)?raw:raw.ideas; if(!Array.isArray(d)) throw 0; const prev=ideas, prevT=tags, prevR=refs; ideas=d; if(raw.tags){ tags=raw.tags; saveTags(); syncTags(); renderNewOpts() } if(!Array.isArray(raw)&&Array.isArray(raw.refs)){ refs=raw.refs; saveRefs() } save(); closeSheet(); render(); toast(`${d.length}개를 복원했어요`,()=>{ ideas=prev; tags=prevT; refs=prevR; saveTags(); syncTags(); renderNewOpts(); save(); saveRefs(); render() }) }catch(_){ toast('코드 형식이 올바르지 않아요') } };
 };
 
 /* toast */
@@ -488,6 +713,13 @@ function mergeRemote(r){
   // 오래된 삭제 기록 정리 (60일)
   const cut=Date.now()-60*864e5; Object.keys(deleted).forEach(id=>{ if(deleted[id]<cut) delete deleted[id] });
   if(r.tags && (r.tags.at||0)>(tags.at||0)){ tags=r.tags; try{ localStorage.setItem(TKEY, JSON.stringify(tags)) }catch(e){} syncTags(); renderNewOpts() }
+  // 🎬 레퍼런스 메모 병합 (아이디어와 같은 규칙: 최신 수정 우선, 삭제 기록 반영)
+  Object.entries(r.refDeleted||{}).forEach(([id,t])=>{ if(!refDeleted[id]||refDeleted[id]<t) refDeleted[id]=t });
+  const rmap={}; refs.forEach(x=>rmap[x.id]=x);
+  (r.refs||[]).forEach(rr=>{ const lr=rmap[rr.id]; if(!lr || (rr.updatedAt||0)>(lr.updatedAt||0)) rmap[rr.id]=rr });
+  refs=Object.values(rmap).filter(x=>!(refDeleted[x.id] && refDeleted[x.id]>=(x.updatedAt||0)));
+  Object.keys(refDeleted).forEach(id=>{ if(refDeleted[id]<cut) delete refDeleted[id] });
+  snapRefSigs(); persistRefs();
   snapshotSigs(); persistLocal(); render();
 }
 function queueCloud(){
@@ -498,7 +730,7 @@ function queueCloud(){
 async function pushCloud(){
   if(!user||!fbDb) return;
   try{
-    await fbDb.collection(COLL).doc(user.uid).set({ ideas, tags, deleted, updated_at:new Date().toISOString() });
+    await fbDb.collection(COLL).doc(user.uid).set({ ideas, tags, deleted, refs, refDeleted, updated_at:new Date().toISOString() });
     setSync('');
   }catch(e){ console.error(e); setSync('저장 실패'); toast('클라우드 저장 실패: '+(e.code||e.message)) }
 }

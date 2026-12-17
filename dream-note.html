@@ -414,7 +414,7 @@ body{font-family:'Noto Serif KR',serif;background:var(--cream);color:var(--ink);
     </div>
     <div id="sgInputRow" style="display:none;margin-top:8px;">
       <div class="tadd-row">
-        <input class="tadd-input" id="sgInput" placeholder="단기목표를 입력하세요..." onkeydown="if(event.key==='Enter')addShortGoal()">
+        <input class="tadd-input" id="sgInput" placeholder="단기목표를 입력하세요..." onkeydown="if(event.key==='Enter'&&!event.isComposing)addShortGoal()">
         <button class="tadd-btn" onclick="addShortGoal()">추가</button>
       </div>
     </div>
@@ -432,7 +432,7 @@ body{font-family:'Noto Serif KR',serif;background:var(--cream);color:var(--ink);
       <div class="tsec-line"></div>
     </div>
     <div class="tadd-row">
-      <input class="tadd-input" id="dotInput" placeholder="오늘 꼭 해야 할 의미 있는 한 가지..." onkeydown="if(event.key==='Enter')addTask('dot')">
+      <input class="tadd-input" id="dotInput" placeholder="오늘 꼭 해야 할 의미 있는 한 가지..." onkeydown="if(event.key==='Enter'&&!event.isComposing)addTask('dot')">
       <button class="tadd-btn" onclick="addTask('dot')">추가</button>
     </div>
     <div class="tlist" id="dotList"></div>
@@ -449,7 +449,7 @@ body{font-family:'Noto Serif KR',serif;background:var(--cream);color:var(--ink);
       <div class="tsec-line"></div>
     </div>
     <div class="tadd-row">
-      <input class="tadd-input" id="todoInput" placeholder="해야 할 일을 입력하세요..." onkeydown="if(event.key==='Enter')addTask('todo')">
+      <input class="tadd-input" id="todoInput" placeholder="해야 할 일을 입력하세요..." onkeydown="if(event.key==='Enter'&&!event.isComposing)addTask('todo')">
       <button class="tadd-btn" onclick="addTask('todo')">추가</button>
     </div>
     <div class="tlist" id="todoList"></div>
@@ -468,7 +468,7 @@ body{font-family:'Noto Serif KR',serif;background:var(--cream);color:var(--ink);
     <div class="habit-week-header" id="habitHeader"></div>
     <div id="habitList"></div>
     <div class="tadd-row" style="margin-top:14px;">
-      <input class="tadd-input" id="habitInput" placeholder="새 습관 추가 (예: 운동, 독서...)" onkeydown="if(event.key==='Enter')addHabit()">
+      <input class="tadd-input" id="habitInput" placeholder="새 습관 추가 (예: 운동, 독서...)" onkeydown="if(event.key==='Enter'&&!event.isComposing)addHabit()">
       <button class="tadd-btn" onclick="addHabit()">추가</button>
     </div>
   </div>
@@ -763,14 +763,17 @@ async function syncFromCloud() {
   Object.keys(localTasks).forEach(dateKey => {
     if (!mergedTasks[dateKey]) {
       mergedTasks[dateKey] = localTasks[dateKey];
-    } else {
-      const serverIds = new Set([
-        ...(mergedTasks[dateKey].dots||[]).map(t=>t.id),
-        ...(mergedTasks[dateKey].todos||[]).map(t=>t.id)
-      ]);
-      (localTasks[dateKey].dots||[]).forEach(t => { if(!serverIds.has(t.id)) mergedTasks[dateKey].dots.push(t); });
-      (localTasks[dateKey].todos||[]).forEach(t => { if(!serverIds.has(t.id)) mergedTasks[dateKey].todos.push(t); });
+      return;
     }
+    ['dots', 'todos'].forEach(field => {
+      if (!mergedTasks[dateKey][field]) mergedTasks[dateKey][field] = [];
+      const srvArr = mergedTasks[dateKey][field];
+      (localTasks[dateKey][field] || []).forEach(t => {
+        const sv = srvArr.find(x => x.id === t.id);
+        if (!sv) srvArr.push(t);
+        else if (t.carried === true) sv.carried = true; // 이월 표시를 잃지 않도록 보존
+      });
+    });
   });
 
   if (row.visions)     { visions    = row.visions;     save('dn_visions',    visions); }
@@ -778,6 +781,8 @@ async function syncFromCloud() {
   tasks = mergedTasks; save('dn_tasks', tasks);
   if (row.habits)      { habits     = row.habits;      save('dn_habits',     habits); }
   if (row.short_goals) { shortGoals = row.short_goals; save('dn_shortgoals', shortGoals); }
+  healExistingDuplicates();
+  carryOverTasks();
 
   showToast('동기화 완료 ✦');
   renderHome();
@@ -1310,6 +1315,7 @@ function addTask(type) {
   if (!text) { showToast('내용을 입력해 주세요'); return; }
   const data = getTaskDay(taskDate);
   const arr  = type === 'dot' ? data.dots : data.todos;
+  if (arr.some(t => t.done !== true && t.text === text)) { showToast('이미 있는 항목이에요'); inp.value = ''; return; }
   arr.push({ text, done: false, id: Date.now() });
   saveAll(); inp.value = '';
   renderTaskList(type);
@@ -1922,8 +1928,7 @@ document.querySelectorAll('.mo').forEach(m => {
   m.addEventListener('click', e => { if (e.target === m) m.classList.remove('open'); });
 });
 
-// 미완료 항목 오늘로 이월 (복사 - 원본 유지)
-// 미완료 항목 오늘로 이월 (각 항목은 단 한 번만 이월됨)
+// 미완료 항목 오늘로 이월 — 여러 번 실행돼도, 기기가 여러 대여도 같은 내용이 중복 생성되지 않음
 function carryOverTasks() {
   const todayKey = dk(new Date());
 
@@ -1931,50 +1936,51 @@ function carryOverTasks() {
   if (!tasks[todayKey].dots)  tasks[todayKey].dots  = [];
   if (!tasks[todayKey].todos) tasks[todayKey].todos = [];
 
-  let count = 0;
+  let count = 0, changed = false, seq = 0;
 
-  Object.keys(tasks).forEach(key => {
+  Object.keys(tasks).sort().forEach(key => {
     if (key >= todayKey) return; // 오늘/미래는 건드리지 않음
     const day = tasks[key];
     if (!day) return;
 
     ['dots', 'todos'].forEach(field => {
+      const todayArr = tasks[todayKey][field];
       (day[field] || []).forEach(t => {
-        // 완료된 항목, 또는 이미 한 번 이월된 항목은 다시 이월하지 않음
+        // 완료됐거나 이미 이월 처리된 항목은 건너뜀
         if (t.done === true || t.carried === true) return;
-        tasks[todayKey][field].unshift({
-          text: t.text,
-          done: false,
-          carried: false,
-          id: Date.now() + Math.random()
-        });
-        t.carried = true; // 원본은 "이미 이월됨" 표시 → 다음에 다시 이월 안 됨
+        t.carried = true; changed = true;
+        // 오늘 목록에 같은 내용의 미완료 항목이 이미 있으면 새로 만들지 않음
+        if (todayArr.some(x => x.done !== true && x.text === t.text)) return;
+        todayArr.unshift({ text: t.text, done: false, carried: false, id: Date.now() + (++seq) });
         count++;
       });
     });
   });
 
-  if (count > 0) {
-    saveAll();
-    showToast(`미완료 ${count}개 오늘로 이월됐어요`);
-  }
+  if (changed) saveAll();
+  if (count > 0) showToast(`미완료 ${count}개 오늘로 이월됐어요`);
 }
 
-// 이미 꼬여있는 기존 데이터 자동 치유: 완료된 항목과 같은 텍스트의 미완료 복제본을 모두 정리
+// 이미 쌓인 중복 자동 정리: (1) 완료된 항목과 같은 내용의 미완료 복제본 (2) 같은 날짜 안의 같은 내용 미완료 중복
 function healExistingDuplicates() {
   let changed = false;
   ['dots', 'todos'].forEach(field => {
-    // 완료된 텍스트 목록 수집
     const doneTexts = new Set();
     Object.values(tasks).forEach(day => {
       (day[field] || []).forEach(t => { if (t.done === true) doneTexts.add(t.text); });
     });
-    // 완료된 텍스트와 같은 미완료 복제본 제거
     Object.keys(tasks).forEach(key => {
       const day = tasks[key];
       if (!day || !day[field]) return;
       const before = day[field].length;
-      day[field] = day[field].filter(t => !(doneTexts.has(t.text) && t.done !== true));
+      const seen = new Set();
+      day[field] = day[field].filter(t => {
+        if (t.done === true) return true;
+        if (doneTexts.has(t.text)) return false;
+        if (seen.has(t.text)) return false;
+        seen.add(t.text);
+        return true;
+      });
       if (day[field].length !== before) changed = true;
     });
   });
